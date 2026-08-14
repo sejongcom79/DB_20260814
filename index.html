@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>전국 기상 데이터 동적 분석기 - 3단계 (시각화)</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PapaParse (CSV 파싱) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- Chart.js (동적 시각화 차트) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts (Inter & Noto Sans KR) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+        }
+        .drag-active {
+            border-color: #6366f1 !important;
+            background-color: #eef2ff !important;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800 p-4 sm:p-8">
+
+    <div class="max-w-6xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-slate-200/80 text-center">
+            <div class="inline-flex items-center justify-center p-3 bg-indigo-50 text-indigo-600 rounded-2xl mb-3">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 001-9.999 5.002 5.002 0 00-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                </svg>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">전국 기상 데이터 동적 분석기</h1>
+            <p class="text-slate-500 text-sm sm:text-base mt-1">
+                기상 CSV 파일을 올리면 브라우저 내에서 즉시 연산 및 동적 차트 시각화를 수행합니다.
+            </p>
+        </header>
+
+        <!-- Notification Banner -->
+        <div id="statusMessage" class="hidden p-4 rounded-xl text-sm font-medium transition-all"></div>
+
+        <!-- File Upload Drag and Drop Area -->
+        <div id="dropZone" class="bg-white p-8 sm:p-10 rounded-2xl shadow-sm border-2 border-dashed border-slate-300 text-center transition-all">
+            <input type="file" id="csvFileInput" accept=".csv" class="hidden" />
+            <div class="space-y-4 cursor-pointer" onclick="document.getElementById('csvFileInput').click()">
+                <div class="mx-auto w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center text-slate-400">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                    </svg>
+                </div>
+                <div>
+                    <span class="text-indigo-600 font-semibold text-base hover:underline">클릭하여 기상 CSV 파일 선택</span>
+                    <span class="text-slate-500 text-base"> 또는 파일을 이곳으로 드래그하세요</span>
+                </div>
+                <p class="text-xs text-slate-400">지원 포맷: 기상청 / 공공데이터포털 표준 CSV (.csv)</p>
+            </div>
+        </div>
+
+        <!-- Output Area -->
+        <div id="outputArea" class="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-slate-200 hidden space-y-8">
+            
+            <!-- 1단계: CSV 파싱 검증 -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-2">
+                <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 bg-emerald-500 rounded-full inline-block"></span>
+                    1단계: CSV 파싱 검증 완료
+                </h2>
+                <span id="fileInfoBadge" class="bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-full self-start sm:self-auto"></span>
+            </div>
+
+            <!-- Detected Headers -->
+            <div class="space-y-2">
+                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">감지된 원본 헤더 (Columns)</h3>
+                <div id="columnList" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <!-- 2단계 & 3단계 분석 및 시각화 -->
+            <div class="pt-4 border-t border-slate-200 space-y-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 bg-indigo-600 rounded-full inline-block"></span>
+                        2 & 3단계: 컬럼 매핑, 데이터 연산 및 차트 시각화
+                    </h2>
+                    <span class="text-xs text-slate-400">매핑 변경 시 차트와 통계가 실시간 업데이트됩니다.</span>
+                </div>
+
+                <!-- Column Mapping Selectors -->
+                <div class="bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-600 flex items-center gap-1.5">
+                            🔍 컬럼 자동 매핑 상태
+                        </span>
+                        <span id="mappingStatusBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">자동 매핑 완료</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                        <div>
+                            <label class="block text-slate-500 font-medium mb-1">🌡️ 기온 컬럼 (필수)</label>
+                            <select id="selectTempCol" class="w-full bg-white border border-slate-300 rounded-lg p-2 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 font-medium mb-1">📍 관측소/지점 컬럼</label>
+                            <select id="selectStationCol" class="w-full bg-white border border-slate-300 rounded-lg p-2 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 font-medium mb-1">📅 월/일시 컬럼</label>
+                            <select id="selectMonthCol" class="w-full bg-white border border-slate-300 rounded-lg p-2 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 font-medium mb-1">☔ 강수량 컬럼</label>
+                            <select id="selectRainCol" class="w-full bg-white border border-slate-300 rounded-lg p-2 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-500 font-medium mb-1">💨 풍속 컬럼</label>
+                            <select id="selectWindCol" class="w-full bg-white border border-slate-300 rounded-lg p-2 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI Metric Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="bg-indigo-50/60 p-4 rounded-xl border border-indigo-100">
+                        <span class="text-xs font-semibold text-indigo-600 block">전체 평균기온 (기준선)</span>
+                        <div class="mt-2 flex items-baseline gap-1">
+                            <span id="kpiOverallMean" class="text-2xl font-bold text-indigo-900">-</span>
+                            <span class="text-xs text-indigo-700 font-medium">°C</span>
+                        </div>
+                        <span class="text-[11px] text-indigo-500 mt-1 block">전체 유효 관측치 대상</span>
+                    </div>
+
+                    <div class="bg-amber-50/60 p-4 rounded-xl border border-amber-100">
+                        <span class="text-xs font-semibold text-amber-600 block">평균 이상 데이터 건수</span>
+                        <div class="mt-2 flex items-baseline gap-1">
+                            <span id="kpiFilteredCount" class="text-2xl font-bold text-amber-900">-</span>
+                            <span id="kpiFilteredRatio" class="text-xs text-amber-700 font-medium">(-)</span>
+                        </div>
+                        <span id="kpiTotalCount" class="text-[11px] text-amber-600/80 mt-1 block">유효 데이터 -건 중</span>
+                    </div>
+
+                    <div class="bg-emerald-50/60 p-4 rounded-xl border border-emerald-100">
+                        <span class="text-xs font-semibold text-emerald-600 block">필터 집단 평균기온</span>
+                        <div class="mt-2 flex items-baseline gap-1">
+                            <span id="kpiFilteredMean" class="text-2xl font-bold text-emerald-900">-</span>
+                            <span class="text-xs text-emerald-700 font-medium">°C</span>
+                        </div>
+                        <span id="kpiTempDiff" class="text-[11px] text-emerald-600 font-medium mt-1 block">전체 평균 대비 +0.00°C</span>
+                    </div>
+
+                    <div class="bg-rose-50/60 p-4 rounded-xl border border-rose-100">
+                        <span class="text-xs font-semibold text-rose-600 block">최고 관측 기온</span>
+                        <div class="mt-2 flex items-baseline gap-1">
+                            <span id="kpiMaxTemp" class="text-2xl font-bold text-rose-900">-</span>
+                            <span class="text-xs text-rose-700 font-medium">°C</span>
+                        </div>
+                        <span id="kpiMaxStation" class="text-[11px] text-rose-600 font-medium mt-1 block truncate">관측지: -</span>
+                    </div>
+                </div>
+
+                <!-- 3단계 시각화 차트 영역 -->
+                <div class="space-y-6 pt-2">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">📊 3단계: 동적 기상 데이터 시각화 리포트</h3>
+
+                    <!-- Chart Grid 1 -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Chart 1: Monthly Trend -->
+                        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                            <div class="flex justify-between items-center">
+                                <h4 class="text-sm font-bold text-slate-800">📅 월별 평균기온 & 데이터 빈도</h4>
+                                <span class="text-[11px] bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded font-medium">평균 이상 집단</span>
+                            </div>
+                            <div class="relative h-64">
+                                <canvas id="monthlyChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Chart 2: Top Stations Horizontal Bar -->
+                        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                            <div class="flex justify-between items-center">
+                                <h4 class="text-sm font-bold text-slate-800">🏆 관측소별 평균기온 TOP 10</h4>
+                                <span class="text-[11px] bg-amber-50 text-amber-600 px-2 py-0.5 rounded font-medium">상위 10개 지점</span>
+                            </div>
+                            <div class="relative h-64">
+                                <canvas id="stationChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chart Grid 2 -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Chart 3: Temp vs Rain Scatter -->
+                        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                            <div class="flex justify-between items-center">
+                                <h4 class="text-sm font-bold text-slate-800">☔ 평균기온 vs 누적강수량 분포</h4>
+                                <span class="text-[11px] bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded font-medium">상관 패턴</span>
+                            </div>
+                            <div class="relative h-64">
+                                <canvas id="scatterChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Chart 4: Temp Distribution Comparison -->
+                        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                            <div class="flex justify-between items-center">
+                                <h4 class="text-sm font-bold text-slate-800">🌡️ 기온 구간별 분포 비교</h4>
+                                <span class="text-[11px] bg-rose-50 text-rose-600 px-2 py-0.5 rounded font-medium">전체 vs 필터링</span>
+                            </div>
+                            <div class="relative h-64">
+                                <canvas id="distributionChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Filtered Sample Preview Table -->
+                <div class="space-y-2 pt-2">
+                    <div class="flex justify-between items-center">
+                        <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">평균기온 이상 데이터 (상위 5건 미리보기)</h3>
+                        <span id="filteredTableBadge" class="text-xs text-indigo-600 font-medium"></span>
+                    </div>
+                    <div class="overflow-x-auto rounded-xl border border-slate-200">
+                        <table class="min-w-full text-xs text-left divide-y divide-slate-200">
+                            <thead id="filteredHeader" class="bg-slate-50 text-slate-700 font-semibold"></thead>
+                            <tbody id="filteredBody" class="divide-y divide-slate-100 bg-white"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Top Stations Summary Table -->
+                <div id="stationSummaryWrapper" class="space-y-2 pt-2">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">관측소별 평균기온 TOP 5 (집계 상세)</h3>
+                    <div class="overflow-x-auto rounded-xl border border-slate-200">
+                        <table class="min-w-full text-xs text-left divide-y divide-slate-200">
+                            <thead class="bg-slate-50 text-slate-700 font-semibold">
+                                <tr>
+                                    <th class="p-3 border-b border-slate-200">순위</th>
+                                    <th class="p-3 border-b border-slate-200">관측소/지점명</th>
+                                    <th class="p-3 border-b border-slate-200">데이터 건수</th>
+                                    <th class="p-3 border-b border-slate-200">평균기온 (°C)</th>
+                                    <th class="p-3 border-b border-slate-200">최고기온 (°C)</th>
+                                    <th class="p-3 border-b border-slate-200">평균 강수량 (mm)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stationSummaryBody" class="divide-y divide-slate-100 bg-white"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('dropZone');
+        const csvFileInput = document.getElementById('csvFileInput');
+
+        let parsedRawData = [];
+        let detectedHeaders = [];
+        let activeFile = "";
+        let activeEncoding = "";
+
+        // Global Chart instances storage to destroy old charts before re-rendering
+        let charts = {
+            monthly: null,
+            station: null,
+            scatter: null,
+            distribution: null
+        };
+
+        // Column Auto Matching Keywords
+        const KEYWORDS = {
+            temp: ['평균기온', '기온', '기온(°C)', '평균기온(°C)', '평균 기온', '지상기온', '온도', 'TA', 'AVG_TEMP'],
+            station: ['관측소명', '지점명', '관측소', '지점', '지역', '측정소', '관측지점', 'STN_NAME', 'STATION'],
+            month: ['월', '연월', '일시', '관측월', '수집일자', '관측일자', 'MONTH', 'DATE'],
+            rain: ['누적강수량', '강수량', '강수량(mm)', '일강수량', '누적 강수량', 'RN', 'RAINFALL'],
+            wind: ['평균풍속', '풍속', '풍속(m/s)', '평균 풍속', 'WS', 'WIND_SPEED']
+        };
+
+        // Drag and Drop Events
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.add('drag-active');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('drag-active');
+            }, false);
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const files = e.dataTransfer.files;
+            if (files.length > 0) handleFile(files[0]);
+        });
+
+        csvFileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) handleFile(e.target.files[0]);
+        });
+
+        function showStatus(message, isError = false) {
+            const banner = document.getElementById('statusMessage');
+            banner.classList.remove('hidden', 'bg-red-50', 'text-red-700', 'border-red-200', 'bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
+            if (isError) {
+                banner.classList.add('bg-red-50', 'text-red-700', 'border', 'border-red-200');
+            } else {
+                banner.classList.add('bg-emerald-50', 'text-emerald-700', 'border', 'border-emerald-200');
+            }
+            banner.innerText = message;
+        }
+
+        function handleFile(file) {
+            if (!file.name.toLowerCase().endsWith('.csv')) {
+                showStatus('⚠️ CSV 형식의 파일만 업로드할 수 있습니다.', true);
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const buffer = e.target.result;
+                let detectedEncoding = 'EUC-KR';
+                
+                try {
+                    const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+                    utf8Decoder.decode(buffer);
+                    detectedEncoding = 'UTF-8';
+                } catch (err) {
+                    detectedEncoding = 'EUC-KR';
+                }
+
+                Papa.parse(file, {
+                    header: true,
+                    skipEmptyLines: true,
+                    encoding: detectedEncoding,
+                    complete: function(results) {
+                        activeFile = file.name;
+                        activeEncoding = detectedEncoding;
+                        parsedRawData = results.data;
+                        detectedHeaders = results.meta.fields || Object.keys(parsedRawData[0]);
+                        initStep2();
+                    },
+                    error: function(err) {
+                        showStatus('❌ CSV 파일을 읽는 중 오류가 발생했습니다: ' + err.message, true);
+                    }
+                });
+            };
+
+            reader.onerror = function() {
+                showStatus('❌ 파일 읽기에 실패했습니다.', true);
+            };
+
+            reader.readAsArrayBuffer(file);
+        }
+
+        function findBestMatchColumn(headers, keywordList) {
+            for (let kw of keywordList) {
+                const exact = headers.find(h => h.trim() === kw);
+                if (exact) return exact;
+            }
+            for (let kw of keywordList) {
+                const partial = headers.find(h => h.includes(kw));
+                if (partial) return partial;
+            }
+            return "";
+        }
+
+        function initStep2() {
+            if (!parsedRawData || parsedRawData.length === 0) {
+                showStatus('⚠️ 파일 내에 데이터가 존재하지 않습니다.', true);
+                return;
+            }
+
+            document.getElementById('outputArea').classList.remove('hidden');
+            document.getElementById('fileInfoBadge').innerText = `📄 ${activeFile} (${parsedRawData.length.toLocaleString()} Rows | ${activeEncoding})`;
+
+            // Step 1: 컬럼 목록 출력
+            document.getElementById('columnList').innerHTML = detectedHeaders.map(h => 
+                `<span class="bg-slate-100 text-slate-700 px-3 py-1 rounded-lg text-xs font-mono font-medium border border-slate-200">${h}</span>`
+            ).join('');
+
+            // Auto Matching
+            const tempMatch = findBestMatchColumn(detectedHeaders, KEYWORDS.temp);
+            const stationMatch = findBestMatchColumn(detectedHeaders, KEYWORDS.station);
+            const monthMatch = findBestMatchColumn(detectedHeaders, KEYWORDS.month);
+            const rainMatch = findBestMatchColumn(detectedHeaders, KEYWORDS.rain);
+            const windMatch = findBestMatchColumn(detectedHeaders, KEYWORDS.wind);
+
+            populateDropdown('selectTempCol', detectedHeaders, tempMatch, true);
+            populateDropdown('selectStationCol', detectedHeaders, stationMatch, false);
+            populateDropdown('selectMonthCol', detectedHeaders, monthMatch, false);
+            populateDropdown('selectRainCol', detectedHeaders, rainMatch, false);
+            populateDropdown('selectWindCol', detectedHeaders, windMatch, false);
+
+            ['selectTempCol', 'selectStationCol', 'selectMonthCol', 'selectRainCol', 'selectWindCol'].forEach(id => {
+                document.getElementById(id).onchange = processStep2Analysis;
+            });
+
+            processStep2Analysis();
+        }
+
+        function populateDropdown(selectId, headers, selectedValue, isRequired) {
+            const select = document.getElementById(selectId);
+            let html = isRequired ? '' : '<option value="">(선택 안 함)</option>';
+            html += headers.map(h => `<option value="${h}" ${h === selectedValue ? 'selected' : ''}>${h}</option>`).join('');
+            select.innerHTML = html;
+        }
+
+        function processStep2Analysis() {
+            const tempCol = document.getElementById('selectTempCol').value;
+            const stationCol = document.getElementById('selectStationCol').value;
+            const monthCol = document.getElementById('selectMonthCol').value;
+            const rainCol = document.getElementById('selectRainCol').value;
+            const windCol = document.getElementById('selectWindCol').value;
+
+            if (!tempCol) {
+                showStatus('⚠️ 기온 분석을 위해 [기온 컬럼]을 선택해 주세요.', true);
+                return;
+            }
+
+            // 1. Valid temp rows & overall mean temp
+            const validTempRows = parsedRawData.filter(row => {
+                const val = parseFloat(row[tempCol]);
+                return !isNaN(val);
+            });
+
+            if (validTempRows.length === 0) {
+                showStatus(`⚠️ 선택한 컬럼 [${tempCol}]에서 수치형 기온 데이터를 찾을 수 없습니다.`, true);
+                return;
+            }
+
+            const tempSum = validTempRows.reduce((acc, row) => acc + parseFloat(row[tempCol]), 0);
+            const overallMeanTemp = tempSum / validTempRows.length;
+
+            // 2. Boolean filter: Temp >= overallMeanTemp
+            const filteredRows = validTempRows.filter(row => parseFloat(row[tempCol]) >= overallMeanTemp);
+            const filteredMeanTemp = filteredRows.reduce((acc, row) => acc + parseFloat(row[tempCol]), 0) / (filteredRows.length || 1);
+
+            // 3. Max Temp
+            let maxTemp = -999;
+            let maxStation = "-";
+            filteredRows.forEach(row => {
+                const t = parseFloat(row[tempCol]);
+                if (t > maxTemp) {
+                    maxTemp = t;
+                    maxStation = stationCol && row[stationCol] ? row[stationCol] : "미지정";
+                }
+            });
+
+            // 4. Update KPI Cards
+            document.getElementById('kpiOverallMean').innerText = overallMeanTemp.toFixed(2);
+            document.getElementById('kpiFilteredCount').innerText = filteredRows.length.toLocaleString() + '건';
+            const ratio = ((filteredRows.length / validTempRows.length) * 100).toFixed(1);
+            document.getElementById('kpiFilteredRatio').innerText = `(${ratio}%)`;
+            document.getElementById('kpiTotalCount').innerText = `유효 데이터 ${validTempRows.length.toLocaleString()}건 중`;
+
+            document.getElementById('kpiFilteredMean').innerText = filteredMeanTemp.toFixed(2);
+            const diff = filteredMeanTemp - overallMeanTemp;
+            document.getElementById('kpiTempDiff').innerText = `전체 평균 대비 +${diff.toFixed(2)}°C`;
+
+            document.getElementById('kpiMaxTemp').innerText = maxTemp !== -999 ? maxTemp.toFixed(2) : '-';
+            document.getElementById('kpiMaxStation').innerText = `관측지: ${maxStation}`;
+
+            showStatus(`✅ 분석 성공: 전체 평균기온(${overallMeanTemp.toFixed(2)}°C) 이상 데이터 ${filteredRows.length.toLocaleString()}건 계산 및 차트 시각화 완료!`);
+
+            // 5. Render tables
+            renderFilteredPreview(filteredRows, tempCol, stationCol, rainCol, windCol);
+            if (stationCol) {
+                document.getElementById('stationSummaryWrapper').classList.remove('hidden');
+                renderStationSummary(filteredRows, tempCol, stationCol, rainCol);
+            } else {
+                document.getElementById('stationSummaryWrapper').classList.add('hidden');
+            }
+
+            // 6. Step 3: Render Chart.js Visualizations
+            renderAllCharts(validTempRows, filteredRows, tempCol, stationCol, monthCol, rainCol, windCol, overallMeanTemp);
+        }
+
+        function renderFilteredPreview(filteredRows, tempCol, stationCol, rainCol, windCol) {
+            const displayCols = [stationCol, tempCol, rainCol, windCol].filter(Boolean);
+            if (displayCols.length === 0) return;
+
+            document.getElementById('filteredTableBadge').innerText = `총 ${filteredRows.length.toLocaleString()}건 중 상위 5건`;
+            document.getElementById('filteredHeader').innerHTML = 
+                `<tr>${displayCols.map(c => `<th class="p-3 border-b border-slate-200 font-semibold whitespace-nowrap">${c}</th>`).join('')}</tr>`;
+
+            const sample = filteredRows.slice(0, 5);
+            document.getElementById('filteredBody').innerHTML = sample.map(row => 
+                `<tr class="hover:bg-slate-50 transition">${displayCols.map(c => `<td class="p-3 whitespace-nowrap text-slate-600 font-medium">${row[c] !== undefined ? row[c] : ''}</td>`).join('')}</tr>`
+            ).join('');
+        }
+
+        function renderStationSummary(filteredRows, tempCol, stationCol, rainCol) {
+            const groups = {};
+            filteredRows.forEach(row => {
+                const st = row[stationCol] || '미지정';
+                const temp = parseFloat(row[tempCol]);
+                const rain = rainCol && row[rainCol] ? parseFloat(row[rainCol]) : NaN;
+
+                if (!groups[st]) {
+                    groups[st] = { station: st, count: 0, tempSum: 0, maxTemp: -999, rainSum: 0, rainCount: 0 };
+                }
+                groups[st].count++;
+                groups[st].tempSum += temp;
+                if (temp > groups[st].maxTemp) groups[st].maxTemp = temp;
+                if (!isNaN(rain)) {
+                    groups[st].rainSum += rain;
+                    groups[st].rainCount++;
+                }
+            });
+
+            const summaryList = Object.values(groups).map(g => ({
+                station: g.station,
+                count: g.count,
+                avgTemp: g.tempSum / g.count,
+                maxTemp: g.maxTemp,
+                avgRain: g.rainCount > 0 ? (g.rainSum / g.rainCount).toFixed(1) + ' mm' : '-'
+            })).sort((a, b) => b.avgTemp - a.avgTemp).slice(0, 5);
+
+            document.getElementById('stationSummaryBody').innerHTML = summaryList.map((g, idx) => `
+                <tr class="hover:bg-slate-50 transition">
+                    <td class="p-3 font-bold ${idx === 0 ? 'text-amber-600' : 'text-slate-500'}">${idx + 1}</td>
+                    <td class="p-3 font-semibold text-slate-800">${g.station}</td>
+                    <td class="p-3 text-slate-600">${g.count}건</td>
+                    <td class="p-3 font-bold text-indigo-600">${g.avgTemp.toFixed(2)}°C</td>
+                    <td class="p-3 text-rose-600 font-semibold">${g.maxTemp.toFixed(2)}°C</td>
+                    <td class="p-3 text-slate-600">${g.avgRain}</td>
+                </tr>
+            `).join('');
+        }
+
+        function destroyExistingCharts() {
+            Object.keys(charts).forEach(key => {
+                if (charts[key]) {
+                    charts[key].destroy();
+                    charts[key] = null;
+                }
+            });
+        }
+
+        function parseMonthValue(val) {
+            if (!val) return '기타';
+            const num = parseInt(val, 10);
+            if (!isNaN(num) && num >= 1 && num <= 12) return `${num}월`;
+            if (typeof val === 'string') {
+                const match = val.match(/(\d{1,2})월/);
+                if (match) return `${parseInt(match[1], 10)}월`;
+            }
+            return String(val);
+        }
+
+        function renderAllCharts(validTempRows, filteredRows, tempCol, stationCol, monthCol, rainCol, windCol, overallMeanTemp) {
+            destroyExistingCharts();
+
+            // 1. Chart 1: Monthly Mean Temp & Count
+            const monthMap = {};
+            filteredRows.forEach(row => {
+                const mKey = monthCol ? parseMonthValue(row[monthCol]) : '전체';
+                const temp = parseFloat(row[tempCol]);
+                if (!monthMap[mKey]) monthMap[mKey] = { sum: 0, count: 0 };
+                monthMap[mKey].sum += temp;
+                monthMap[mKey].count++;
+            });
+
+            const monthLabels = Object.keys(monthMap);
+            const monthAvgTemps = monthLabels.map(m => (monthMap[m].sum / monthMap[m].count).toFixed(2));
+            const monthCounts = monthLabels.map(m => monthMap[m].count);
+
+            const ctx1 = document.getElementById('monthlyChart').getContext('2d');
+            charts.monthly = new Chart(ctx1, {
+                type: 'bar',
+                data: {
+                    labels: monthLabels,
+                    datasets: [
+                        {
+                            label: '평균기온 (°C)',
+                            data: monthAvgTemps,
+                            backgroundColor: 'rgba(99, 102, 241, 0.85)',
+                            borderRadius: 6,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: '데이터 건수',
+                            data: monthCounts,
+                            type: 'line',
+                            borderColor: 'rgb(245, 158, 11)',
+                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                            borderWidth: 2,
+                            pointRadius: 4,
+                            tension: 0.3,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { position: 'left', title: { display: true, text: '기온 (°C)' } },
+                        y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: '건수' } }
+                    }
+                }
+            });
+
+            // 2. Chart 2: Top 10 Stations Horizontal Bar Chart
+            if (stationCol) {
+                const stMap = {};
+                filteredRows.forEach(row => {
+                    const st = row[stationCol] || '미지정';
+                    const temp = parseFloat(row[tempCol]);
+                    if (!stMap[st]) stMap[st] = { sum: 0, count: 0 };
+                    stMap[st].sum += temp;
+                    stMap[st].count++;
+                });
+
+                const sortedStations = Object.keys(stMap).map(st => ({
+                    station: st,
+                    avgTemp: stMap[st].sum / stMap[st].count
+                })).sort((a, b) => b.avgTemp - a.avgTemp).slice(0, 10);
+
+                const ctx2 = document.getElementById('stationChart').getContext('2d');
+                charts.station = new Chart(ctx2, {
+                    type: 'bar',
+                    data: {
+                        labels: sortedStations.map(s => s.station),
+                        datasets: [{
+                            label: '평균기온 (°C)',
+                            data: sortedStations.map(s => s.avgTemp.toFixed(2)),
+                            backgroundColor: 'rgba(245, 158, 11, 0.85)',
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: { x: { title: { display: true, text: '평균기온 (°C)' } } }
+                    }
+                });
+            }
+
+            // 3. Chart 3: Temp vs Rain Scatter Chart
+            const scatterData = filteredRows.map(row => {
+                const t = parseFloat(row[tempCol]);
+                const r = rainCol && row[rainCol] ? parseFloat(row[rainCol]) : NaN;
+                if (isNaN(t) || isNaN(r)) return null;
+                return { x: t, y: r, station: stationCol ? row[stationCol] : '' };
+            }).filter(Boolean);
+
+            const ctx3 = document.getElementById('scatterChart').getContext('2d');
+            charts.scatter = new Chart(ctx3, {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: '기온 대 누적강수량',
+                        data: scatterData,
+                        backgroundColor: 'rgba(16, 185, 129, 0.7)',
+                        borderColor: 'rgb(16, 185, 129)',
+                        pointRadius: 5,
+                        pointHoverRadius: 7
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(ctx) {
+                                    const pt = ctx.raw;
+                                    return `${pt.station ? pt.station + ': ' : ''}기온 ${pt.x}°C, 강수량 ${pt.y}mm`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: '평균기온 (°C)' } },
+                        y: { title: { display: true, text: '누적강수량 (mm)' } }
+                    }
+                }
+            });
+
+            // 4. Chart 4: Temp Distribution Comparison Bins
+            const bins = ['< 0°C', '0~5°C', '5~10°C', '10~15°C', '15~20°C', '20~25°C', '25~30°C', '≥ 30°C'];
+            const totalBinCounts = new Array(bins.length).fill(0);
+            const filteredBinCounts = new Array(bins.length).fill(0);
+
+            function getBinIndex(temp) {
+                if (temp < 0) return 0;
+                if (temp < 5) return 1;
+                if (temp < 10) return 2;
+                if (temp < 15) return 3;
+                if (temp < 20) return 4;
+                if (temp < 25) return 5;
+                if (temp < 30) return 6;
+                return 7;
+            }
+
+            validTempRows.forEach(row => {
+                const t = parseFloat(row[tempCol]);
+                totalBinCounts[getBinIndex(t)]++;
+            });
+
+            filteredRows.forEach(row => {
+                const t = parseFloat(row[tempCol]);
+                filteredBinCounts[getBinIndex(t)]++;
+            });
+
+            const ctx4 = document.getElementById('distributionChart').getContext('2d');
+            charts.distribution = new Chart(ctx4, {
+                type: 'bar',
+                data: {
+                    labels: bins,
+                    datasets: [
+                        {
+                            label: '전체 유효 데이터',
+                            data: totalBinCounts,
+                            backgroundColor: 'rgba(203, 213, 225, 0.8)',
+                            borderRadius: 4
+                        },
+                        {
+                            label: `평균 이상 (≥${overallMeanTemp.toFixed(1)}°C)`,
+                            data: filteredBinCounts,
+                            backgroundColor: 'rgba(244, 63, 94, 0.85)',
+                            borderRadius: 4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { title: { display: true, text: '데이터 빈도수' } }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
